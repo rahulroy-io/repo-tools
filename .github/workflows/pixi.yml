@@ -1,0 +1,29 @@
+name: Pixi
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          Install-Module Pester,PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+          Invoke-ScriptAnalyzer env/pixi/activate-pixi.ps1 -Severity Error -EnableExit
+          Invoke-Pester -Path tests -CI
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsh shellcheck jq
+          shellcheck -S error env/pixi/activate-pixi.sh
+          git diff --check $(git hash-object -w -t tree /dev/null) HEAD
+          test -s README.md && test -s env/pixi/README.md
+      - if: runner.os != 'Windows'
+        run: |
+          bash tests/env/pixi/test.sh
+          zsh tests/env/pixi/test.sh
