@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Source this file in Bash or Zsh.
+# Source this file in Bash or Zsh; exit the Pixi shell to return.
 _px_install() (
     local dir=$1 pin=$2 cpu target asset exe endpoint info version url expected tmp a v h
     case $(uname -m) in x86_64) cpu=x86_64;; arm64|aarch64) cpu=aarch64;; *) exit 1;; esac
@@ -44,7 +44,7 @@ _px_install() (
     fi
     echo "$version"
 )
-_px_activate() {
+_px_activate() (
     local script=$1 dir pin
     shift
     if [ "${1-}" = --version ]; then shift; [ $# = 1 ] || return 1; fi
@@ -55,28 +55,10 @@ _px_activate() {
     dir=$dir/tools/pixi
     case $dir in *:*) return 1;; esac
     if alias pixi >/dev/null 2>&1 || typeset -f pixi >/dev/null; then return 1; fi
-    if [ -z "${_px_active-}" ] && command -v deactivate-pixi >/dev/null; then return 1; fi
     _px_install "$dir" "${pin#v}" || return 1
-    if [ -z "${_px_active-}" ]; then
-        _px_active=1 _px_path=$PATH _px_prompt=${PS1-} _px_ps_set=${PS1+x}
-        _px_home=${PIXI_HOME-} _px_home_set=${PIXI_HOME+x}
-        _px_cache=${PIXI_CACHE_DIR-} _px_cache_set=${PIXI_CACHE_DIR+x}
-    fi
-    export PATH="$dir:$_px_path" PIXI_HOME="$dir/.pixi-home" PIXI_CACHE_DIR="$dir/.pixi-cache"
-    if [ -n "${ZSH_VERSION-}" ]; then
-        PS1="%F{green}(px)%f $_px_prompt"
-    else
-        PS1='\[\033[32m\](px)\[\033[0m\] '"$_px_prompt"
-    fi
-    deactivate-pixi() {
-        export PATH="$_px_path"
-        if [ -n "$_px_home_set" ]; then export PIXI_HOME="$_px_home"; else unset PIXI_HOME; fi
-        if [ -n "$_px_cache_set" ]; then export PIXI_CACHE_DIR="$_px_cache"; else unset PIXI_CACHE_DIR; fi
-        if [ -n "$_px_ps_set" ]; then PS1=$_px_prompt; else unset PS1; fi
-        unset _px_active _px_path _px_prompt _px_ps_set _px_home _px_home_set _px_cache _px_cache_set
-        unset -f deactivate-pixi
-    }
-}
+    export PATH="$dir:$PATH" PIXI_HOME="$dir/.pixi-home" PIXI_CACHE_DIR="$dir/.pixi-cache"
+    "$dir/pixi" shell --manifest-path "${dir%/tools/pixi}" --environment default
+)
 if [ -n "${ZSH_VERSION-}" ]; then
     eval '_px_script=${(%):-%x}'
 else

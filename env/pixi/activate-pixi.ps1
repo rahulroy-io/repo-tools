@@ -1,6 +1,6 @@
 # Run in an interactive PowerShell session: ./activate-pixi.ps1
 # Optional: ./activate-pixi.ps1 -Version 0.87.0
-# Exit any nested pixi shell before running deactivate-pixi.
+# Pixi opens the default environment; run exit to return to this session.
 # Trust the project directory before running this script. Ignore /tools/ in Git.
 # A missing or invalid receipt requires online verification.
 #requires -Version 5.1
@@ -26,10 +26,6 @@ param([ValidatePattern('^v?[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version)
     $asset = "pixi-$cpu-$target"
     $name = if ($win) { 'pixi.exe' } else { 'pixi' }
 
-    $old = Get-Variable -Name __PxSession -Scope Global -ValueOnly -ErrorAction SilentlyContinue
-    if (!$old -and (Get-Command deactivate-pixi -ErrorAction SilentlyContinue)) {
-        throw 'An unrelated deactivate-pixi command already exists.'
-    }
     $tools = Join-Path $PSScriptRoot 'tools/pixi'
     $exe = Join-Path $tools $name
     $receipt = "$exe.sha256"
@@ -37,8 +33,7 @@ param([ValidatePattern('^v?[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version)
     $cache = Join-Path $tools '.pixi-cache'
     foreach ($dir in $tools,$localHome,$cache) { [void][IO.Directory]::CreateDirectory($dir) }
     $pin = $Version -replace '^v',''
-    $before = @{ Path=$env:PATH; PixiHome=$env:PIXI_HOME; Cache=$env:PIXI_CACHE_DIR; Prompt=$function:prompt }
-    $base = if ($old) { $old } else { $before }
+    $before = @{ Path=$env:PATH; PixiHome=$env:PIXI_HOME; Cache=$env:PIXI_CACHE_DIR }
     $tmp = Join-Path $tools ("px-" + [guid]::NewGuid().ToString('N') + '-' + $name)
     $tls = [Net.ServicePointManager]::SecurityProtocol
     $installed = @()
@@ -96,7 +91,7 @@ param([ValidatePattern('^v?[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version)
         }
         $sep = [IO.Path]::PathSeparator
         if ($tools.Contains([string]$sep)) { throw 'Project path contains the PATH list separator.' }
-        $rest = @($base.Path.Split($sep) | Where-Object {
+        $rest = @($before.Path.Split($sep) | Where-Object {
             if ($win) { $_ -ne $tools } else { $_ -cne $tools }
         })
         $env:PATH = (@($tools) + $rest) -join $sep
@@ -104,27 +99,15 @@ param([ValidatePattern('^v?[0-9]+\.[0-9]+\.[0-9]+$')][string]$Version)
         if ((!$win -and $command.Path -cne $exe) -or $command.CommandType -ne 'Application' -or $command.Path -ne $exe) {
             throw 'Another command shadows pixi. Check Get-Command pixi -All.'
         }
-        $global:__PxSession = $base
-        function global:deactivate-pixi {
-            $saved = $global:__PxSession
-            $env:PATH = $saved.Path
-            $env:PIXI_HOME = $saved.PixiHome
-            $env:PIXI_CACHE_DIR = $saved.Cache
-            $function:global:prompt = $saved.Prompt
-            Remove-Variable __PxSession -Scope Global
-            Remove-Item Function:\deactivate-pixi
-        }
-        function global:prompt {
-            Write-Host '(px) ' -ForegroundColor Green -NoNewline
-            & $global:__PxSession.Prompt
-        }
-        $committed = $true
         Write-Host "pixi $resolved"
+        & $exe shell --manifest-path $PSScriptRoot --environment default
+        if ($LASTEXITCODE -ne 0) { throw "Pixi shell exited with code $LASTEXITCODE." }
+        $committed = $true
     } finally {
+        $env:PATH = $before.Path
+        $env:PIXI_HOME = $before.PixiHome
+        $env:PIXI_CACHE_DIR = $before.Cache
         if (!$committed) {
-            $env:PATH = $before.Path
-            $env:PIXI_HOME = $before.PixiHome
-            $env:PIXI_CACHE_DIR = $before.Cache
             foreach ($suffix in $installed) {
                 if ([IO.File]::Exists("$tmp$suffix.bak")) {
                     [IO.File]::Replace("$tmp$suffix.bak","$exe$suffix","$tmp$suffix")
